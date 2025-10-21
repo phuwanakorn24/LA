@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Cognate Detective — Guess That Español!</title>
+<style>
+  :root{
+    --bg:#0b1220; --card:#071129; --accent:#ffb86b; --accent2:#7dd3fc; --muted:#98a3b3; --panel: rgba(255,255,255,0.03);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:linear-gradient(180deg,#041022 0%,#071129 100%);color:#e6eef8;display:flex;flex-direction:column;align-items:center;padding:28px;}
+  .wrap{width:100%;max-width:980px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--muted);font-size:13px}
+  main{background:var(--card);padding:18px;border-radius:12px;box-shadow:0 10px 30px rgba(2,6,23,.6)}
+  .controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  button{background:var(--panel);border:1px solid rgba(255,255,255,0.04);color:inherit;padding:8px 12px;border-radius:8px;cursor:pointer}
+  button.primary{background:linear-gradient(90deg,var(--accent),#ffd8a8);color:#2b0f00;border:0;font-weight:700}
+  .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);padding:14px;border-radius:10px;margin:10px 0}
+  .question{font-size:18px;margin:6px 0 12px 0}
+  .options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .opt{padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);cursor:pointer;background:#071828;display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .opt.correct{outline:3px solid rgba(34,197,94,0.18)}
+  .opt.wrong{outline:3px solid rgba(239,68,68,0.12)}
+  .small{font-size:13px;color:var(--muted)}
+  .hint{margin-top:8px;padding:10px;border-radius:8px;background:rgba(255,255,255,0.02);color:var(--muted)}
+  .hidden{display:none}
+  #timer{margin-left:auto;font-weight:bold;color:#7dd3fc}
+  footer{color:var(--muted);font-size:13px;margin-top:12px}
+  @media (max-width:640px){ .options{grid-template-columns:1fr} header{flex-direction:column;align-items:flex-start} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Cognate Detective — Guess That Español!</h1>
+      <div class="sub">Use English knowledge to guess Spanish words. Listen and learn!</div>
+    </div>
+    <div class="small">Time left: <span id="timer">120</span>s</div>
+  </header>
+
+  <main>
+    <div class="controls">
+      <button id="startBtn" class="primary">Start Game</button>
+      <button id="hintBtn">Hint (-5)</button>
+      <button id="skipBtn">Skip (-2)</button>
+      <div class="small">Score: <span id="score">0</span> | Streak: <span id="streak">0</span></div>
+    </div>
+
+    <div class="card" id="gameArea">
+      <div id="intro">
+        <div class="question"><strong>How to play:</strong> Guess the Spanish equivalent using cognate clues. Click 🔊 to hear pronunciation. You have <strong>2 minutes</strong>!</div>
+      </div>
+
+      <div id="playUI" class="hidden">
+        <div class="question" id="englishWord"></div>
+        <div class="options" id="optionsArea"></div>
+        <div class="small" id="feedback"></div>
+        <div class="hint hidden" id="hintBox"></div>
+      </div>
+    </div>
+
+    <div class="hint hidden" id="endBox"></div>
+  </main>
+  <footer>
+    Reflect: <em>Which clue helped you guess?</em> Listening supports compensatory strategies.
+  </footer>
+</div>
+
+<script>
+const defaultPairs = [
+  {eng:"information",spa:"información",d1:"informar",d2:"informe",rule:"-tion → -ción"},
+  {eng:"family",spa:"familia",d1:"familiar",d2:"família",rule:"-y → -ia"},
+  {eng:"conversation",spa:"conversación",d1:"conversar",d2:"converso",rule:"-tion → -ción"},
+  {eng:"student",spa:"estudiante",d1:"estudio",d2:"estudiar",rule:"add e- for pronunciation"},
+  {eng:"culture",spa:"cultura",d1:"cultivo",d2:"culto",rule:"-ure → -ura"},
+  {eng:"hospital",spa:"hospital",d1:"hospitalidad",d2:"hospitales",rule:"same form"},
+  {eng:"environment",spa:"medio ambiente",d1:"entorno",d2:"ambiente",rule:"compound / paraphrase"},
+  {eng:"impossible",spa:"imposible",d1:"increíble",d2:"impaciente",rule:"im- prefix"},
+  {eng:"national",spa:"nacional",d1:"natural",d2:"naciónal",rule:"-al → -al"},
+  {eng:"library",spa:"biblioteca",d1:"librería",d2:"libro",rule:"false friend: library ≠ librería"}
+];
+
+let pairs = defaultPairs.slice();
+let score=0, streak=0, timeLeft=120, timerInterval=null, current=null;
+
+const el = {
+  startBtn:document.getElementById('startBtn'),
+  hintBtn:document.getElementById('hintBtn'),
+  skipBtn:document.getElementById('skipBtn'),
+  score:document.getElementById('score'),
+  streak:document.getElementById('streak'),
+  englishWord:document.getElementById('englishWord'),
+  optionsArea:document.getElementById('optionsArea'),
+  feedback:document.getElementById('feedback'),
+  playUI:document.getElementById('playUI'),
+  intro:document.getElementById('intro'),
+  hintBox:document.getElementById('hintBox'),
+  timer:document.getElementById('timer'),
+  endBox:document.getElementById('endBox')
+};
+
+// Speech synthesis (audio)
+function speakSpanish(text){
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = "es-ES";
+  speechSynthesis.speak(utter);
+}
+
+// Start game
+function startGame(){
+  score=0; streak=0; timeLeft=120;
+  el.score.textContent=score; el.streak.textContent=streak;
+  el.intro.classList.add('hidden');
+  el.playUI.classList.remove('hidden');
+  el.endBox.classList.add('hidden');
+  nextRound();
+  clearInterval(timerInterval);
+  timerInterval=setInterval(()=>{
+    timeLeft--;
+    el.timer.textContent=timeLeft;
+    if(timeLeft<=0){ endGame(); }
+  },1000);
+}
+
+// Pick new question
+function nextRound(){
+  el.feedback.textContent=""; el.hintBox.classList.add('hidden');
+  const i=Math.floor(Math.random()*pairs.length);
+  current=pairs[i];
+  el.englishWord.textContent=current.eng;
+  const opts=[current.spa,current.d1,current.d2].sort(()=>Math.random()-0.5);
+  el.optionsArea.innerHTML="";
+  opts.forEach(opt=>{
+    const btn=document.createElement('button');
+    btn.className="opt";
+    btn.innerHTML=`<span>${opt}</span><span>🔊</span>`;
+    btn.onclick=()=>{choose(opt);};
+    btn.querySelector('span:last-child').onclick=(e)=>{e.stopPropagation();speakSpanish(opt);};
+    el.optionsArea.appendChild(btn);
+  });
+}
+
+// Choosing answer
+function choose(choice){
+  [...el.optionsArea.children].forEach(b=>b.disabled=true);
+  if(choice===current.spa){
+    score+=10; streak++; el.feedback.textContent="✅ Correct! +10";
+  } else {
+    score=Math.max(0,score-5); streak=0; el.feedback.textContent=`❌ Wrong. Correct: ${current.spa}`;
+  }
+  el.score.textContent=score; el.streak.textContent=streak;
+  setTimeout(()=>{nextRound();},1000);
+}
+
+// Hint
+function useHint(){
+  if(score<5){el.hintBox.classList.remove('hidden');el.hintBox.textContent="Not enough points for a hint.";return;}
+  score-=5; el.score.textContent=score;
+  el.hintBox.classList.remove('hidden'); el.hintBox.textContent="Hint: "+(current.rule||"Think about form similarity.");
+}
+
+// Skip
+function skipRound(){ score=Math.max(0,score-2); el.score.textContent=score; streak=0; nextRound(); }
+
+// End
+function endGame(){
+  clearInterval(timerInterval);
+  el.playUI.classList.add('hidden');
+  el.endBox.classList.remove('hidden');
+  el.endBox.textContent=`⏰ Time’s up! Final score: ${score}. Great work!`;
+}
+
+el.startBtn.onclick=startGame;
+el.hintBtn.onclick=useHint;
+el.skipBtn.onclick=skipRound;
+</script>
+</body>
+</html>
